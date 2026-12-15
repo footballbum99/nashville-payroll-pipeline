@@ -11,7 +11,7 @@ from payroll_data import (
     load_payroll_data,
     prepare_payroll_data,
 )
-from scraper import PAY_COLUMNS, process_csv
+from scraper import PAY_COLUMNS, build_firefox_options, process_csv
 
 
 class PayrollDataTests(unittest.TestCase):
@@ -80,6 +80,20 @@ class PayrollDataTests(unittest.TestCase):
 
 
 class PayrollPipelineTests(unittest.TestCase):
+    def test_firefox_options_enable_headless_downloads(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            download_dir = Path(temporary_directory)
+
+            options = build_firefox_options(download_dir)
+
+            self.assertIn("-headless", options.arguments)
+            self.assertEqual(
+                options.preferences["browser.download.dir"], str(download_dir)
+            )
+            self.assertTrue(
+                options.preferences["browser.download.useDownloadDir"]
+            )
+
     def test_process_csv_writes_normalized_output_to_requested_path(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

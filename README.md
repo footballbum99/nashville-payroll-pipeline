@@ -18,7 +18,7 @@ dashboard.
 ## Requirements and installation
 
 - Python 3.10 or later
-- Firefox for automatic downloads; Selenium Manager can provision GeckoDriver
+- Firefox for automatic downloads. Selenium Manager can provision GeckoDriver
   on supported platforms.
 
 ```bash
@@ -63,6 +63,9 @@ streamlit run app.py
 The dashboard uses the processed root-level CSV when present; otherwise, it
 loads the bundled ZIP dataset. Data files downloaded or generated locally are
 excluded from Git.
+
+On Streamlit Community Cloud, `packages.txt` installs Firefox ESR and the
+scraper launches it in headless mode for the **Refresh Data** button.
 
 ## Tests
 
