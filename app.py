@@ -28,6 +28,33 @@ except (FileNotFoundError, OSError, ValueError, zipfile.BadZipFile) as error:
 st.title("Nashville Metro Salary Data")
 st.text("This is a simple Streamlit app to display the Nashville Metro Salary Data")
 
+# ========================== SIDEBAR FILTERS ==========================
+st.sidebar.title("🔎 Data Control & Filters")
+
+# ETL Refresh Trigger
+if st.sidebar.button("🔄 Refresh Data"):
+    with st.spinner("Executing pipeline cleaning tasks..."):
+        try:
+            # Runs the pipeline script using the current Python environment
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("scraper.py"))],
+                capture_output=True,
+                text=True,
+                check=True,
+                cwd=Path(__file__).parent,
+            )
+            st.sidebar.success(result.stdout.strip() or "Pipeline completed.")
+            
+            # Vital: Clear the old cached data out of memory and rerun the UI
+            st.cache_data.clear()
+            st.rerun()
+            
+        except subprocess.CalledProcessError as e:
+            st.sidebar.error(
+                f"Pipeline failed: {(e.stderr or e.stdout or str(e)).strip()}"
+            )
+            st.stop()
+
 def money(x):
     return f"${x:,.2f}"
 
