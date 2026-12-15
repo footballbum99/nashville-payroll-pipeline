@@ -1,41 +1,36 @@
 
 
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
-import pandas as pd
-import numpy as np
-from sklearn.preprocessing import MinMaxScaler
-import re
-import streamlit as st
-import pandas as pd
-import numpy as np
-import requests
-import altair as alt
-import csv
-import glob
-import os
+import argparse
+from datetime import datetime
+from pathlib import Path
 import time
+
+import pandas as pd
+
+from payroll_data import PAY_COLUMNS, clean_currency
+
+
+REPOSITORY_DIR = Path(__file__).resolve().parent
+DATA_DIR = REPOSITORY_DIR / "data"
+OUTPUT_PATH = REPOSITORY_DIR / "Metro_Government.csv"
+
 
 def get_shadow_root(driver, element):
     return driver.execute_script("return arguments[0].shadowRoot", element)
 
-def run_selenium_extraction():
-    download_dir = os.path.join(os.getcwd(), "data")
-    os.makedirs(download_dir, exist_ok=True)
 
-    # Clean old files
-    for f in os.listdir(download_dir):
-        if f.endswith(".csv") or f.endswith(".part"):
-            try:
-                os.remove(os.path.join(download_dir, f))
-            except:
-                pass
+def run_selenium_extraction():
+    from selenium import webdriver
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support import expected_conditions as EC
+    from selenium.webdriver.support.ui import WebDriverWait
+
+    download_dir = DATA_DIR / "downloads" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    download_dir.mkdir(parents=True, exist_ok=True)
 
     options = webdriver.FirefoxOptions()
     options.set_preference("browser.download.folderList", 2)
-    options.set_preference("browser.download.dir", download_dir)
+    options.set_preference("browser.download.dir", str(download_dir))
     options.set_preference("browser.download.useDownloadDir", True)
     options.set_preference("browser.helperApps.neverAsk.saveToDisk",
                            "text/csv,application/csv,text/plain")
@@ -47,7 +42,10 @@ def run_selenium_extraction():
     csv_clicked = False
 
     try:
-        driver.get("https://datanashvillegov-nashville.hub.arcgis.com/datasets/e413edb1a0854c5ab58102b001249e24_0/explore")
+        driver.get(
+            "https://datanashvillegov-nashville.hub.arcgis.com/"
+            "datasets/e413edb1a0854c5ab58102b001249e24_0/explore"
+        )
 
         print("Polling DOM for nested Shadow roots...")
 
@@ -105,22 +103,25 @@ def run_selenium_extraction():
         start_time = time.time()
 
         while time.time() - start_time < timeout:
-            files = [f for f in os.listdir(download_dir) if not f.startswith(".")]
+            files = [path for path in download_dir.iterdir() if not path.name.startswith(".")]
 
             # Still downloading?
-            if any(f.endswith(".part") for f in files):
+            if any(path.suffix == ".part" for path in files):
                 time.sleep(2)
                 continue
 
             # Completed CSV?
-            csv_files = [f for f in files if f.endswith(".csv")]
+            csv_files = [path for path in files if path.suffix.lower() == ".csv"]
             if csv_files:
-                target_file = os.path.join(download_dir, csv_files[0])
-                initial_size = os.path.getsize(target_file)
+                target_file = csv_files[0]
+                initial_size = target_file.stat().st_size
                 time.sleep(2)
 
-                if initial_size == os.path.getsize(target_file) and initial_size > 0:
-                    print(f"🎉 Pipeline Extract Complete: {csv_files[0]} ({initial_size / (1024*1024):.2f} MB)")
+                if initial_size == target_file.stat().st_size and initial_size > 0:
+                    print(
+                        f"Pipeline extract complete: {target_file.name} "
+                        f"({initial_size / (1024 * 1024):.2f} MB)"
+                    )
                     return target_file
 
             time.sleep(1)
@@ -130,61 +131,45 @@ def run_selenium_extraction():
     finally:
         driver.quit()
 
-def clean_currency(s):
-    def fix_value(x):
-        x = str(x).strip()
-        # Remove currency symbols and commas
-        x = re.sub(r"[^\d\.\-Ee]", "", x)
+def process_csv(
+    source_path: Path | str | None = None,
+    output_path: Path | str = OUTPUT_PATH,
+) -> Path:
+    if source_path is None:
+        candidates = sorted(DATA_DIR.glob("*.csv"), key=lambda path: path.stat().st_mtime)
+        if not candidates:
+            raise FileNotFoundError(
+                f"No source CSV found in {DATA_DIR}. Download one or pass --input."
+            )
+        source = candidates[-1]
+    else:
+        source = Path(source_path).expanduser().resolve()
+        if not source.is_file():
+            raise FileNotFoundError(f"Source CSV does not exist: {source}")
 
-        if re.match(r"^-?\d*\.\d+-\d+$", x):
-            x = re.sub(r"(-?\d*\.\d+)-(\d+)$", r"\1E-\2", x)
+    df = pd.read_csv(source)
 
-        if x in ("", "-", ".", "NaN"):
-            return 0.0
+    required_columns = {
+        "Employee Name",
+        "Job Class",
+        "Home Business Unit",
+        "Fiscal Year",
+        *PAY_COLUMNS,
+    }
+    missing_columns = sorted(required_columns - set(df.columns))
+    if missing_columns:
+        raise ValueError(f"{source.name} is missing required columns: {missing_columns}")
 
-        try:
-            return float(x)
-        except:
-            return 0.0
+    for column in PAY_COLUMNS:
+        df[column] = clean_currency(df[column])
 
-    return s.apply(fix_value)
+    fiscal_years = pd.to_numeric(df["Fiscal Year"], errors="coerce")
+    if fiscal_years.isna().any():
+        raise ValueError(f"{source.name} contains an invalid Fiscal Year value.")
+    df["Fiscal Year"] = fiscal_years.astype("int64")
 
-def process_csv():
-    
-    csv_path = os.path.join(os.getcwd(), "Project/data")
-
-    file = glob.glob(os.path.join(csv_path, "*.csv"))[0]
-
-    df = pd.read_csv(file)
-    
-    # 1. CLEAN PAY COLUMNS
-    pay_cols = [
-        "Regular Pay",
-        "Overtime Pay",
-        "Supplemental Pay",
-        "Longevity",
-        "Bonuses",
-        "Payouts",
-        "Other Pay",
-    ]
-
-    for col in pay_cols:
-        if col in df.columns:  # Safe check to prevent KeyError
-                df[col] = clean_currency(df[col])
-
-    # 2. ALIGN BUSINESS UNIT AND DROPS
-    df["Fiscal Year"] = df["Fiscal Year"].astype(np.int64)
-    df["Business Unit"] = df["Home Business Unit"]
-    df = df.drop(columns=["OBJECTID", ], errors="ignore")
-
-    # 3. RECALCULATE TOTALS (Crucial Order Fix)
-    df["Total Pay"] = df[pay_cols].sum(axis=1)
-    df["Extra Pay"] = df["Total Pay"] - df["Regular Pay"]
-
-    # Extract prefix candidate
-    df['Prefix'] = df['Business Unit'].str.split().str[0].str.upper()
-
-    df['Description'] = df['Business Unit'].str.split(n=1).str[1]
+    df["Branch"] = df["Home Business Unit"].astype("string").str.split().str[0].str.upper()
+    df["Description"] = df["Home Business Unit"].astype("string").str.split(n=1).str[1]
 
     prefix_map = {
         "AGE": "Agriculture & Extension",
@@ -253,27 +238,48 @@ def process_csv():
         "W&S": "Water and Sewer Services"
     }
 
-    df['Branch'] = df['Prefix'].map(prefix_map)
+    prefixes = df["Home Business Unit"].astype("string").str.split().str[0].str.upper()
+    df["Branch"] = prefixes.map(prefix_map)
 
-    # --- 6. Identify unknown prefixes (but DO NOT remove them) ---
-    known_prefixes = set(prefix_map.keys())
-    unknown_df = df[~df['Prefix'].isin(known_prefixes)]
+    unknown_prefixes = sorted(set(prefixes.dropna()) - set(prefix_map))
+    if unknown_prefixes:
+        print(f"Unmapped department prefixes: {unknown_prefixes}")
 
-    df.drop(columns=["Prefix", "Home Business Unit", "Business Unit", "Extra Pay"], inplace=True)
+    df["Total Pay"] = df[list(PAY_COLUMNS)].sum(axis=1)
+    df["Extra Pay"] = df["Total Pay"] - df["Regular Pay"] - df["Overtime Pay"]
+    df = df.drop(columns=["OBJECTID", "Home Business Unit"], errors="ignore")
 
-    first = [ 'Employee Name', 'Branch', 'Description']
-    df = df[first + [c for c in df.columns if c not in first]]
+    first_columns = ["Employee Name", "Job Class", "Branch", "Description"]
+    df = df[first_columns + [column for column in df.columns if column not in first_columns]]
 
-    col = 'Fiscal Year'
-    df = df[[c for c in df.columns if c != col] + [col]]
-    
-    # Sort chronologically
-    df = df.sort_values(by=['Employee Name', 'Fiscal Year'])
+    df = df.sort_values(by=["Employee Name", "Fiscal Year"])
 
-    # Fill missing values within each employee group
-    columns_to_fill = ['Branch', 'Description']
-    df[columns_to_fill] = df.groupby('Employee Name')[columns_to_fill].ffill().bfill()
+    columns_to_fill = ["Branch", "Description"]
+    df[columns_to_fill] = (
+        df.groupby("Employee Name", dropna=False)[columns_to_fill].ffill().bfill()
+    )
 
-    df.to_csv("Project/Metro_Government.csv", index=False)
-    
-file_path = process_csv()
+    destination = Path(output_path).expanduser().resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary_output = destination.with_suffix(".csv.tmp")
+    df.to_csv(temporary_output, index=False)
+    temporary_output.replace(destination)
+    print(f"Processed {len(df):,} rows from {source} -> {destination}")
+    return destination
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Download and normalize Metro payroll data.")
+    parser.add_argument(
+        "--input",
+        type=Path,
+        help="Process an existing source CSV instead of downloading a fresh copy.",
+    )
+    arguments = parser.parse_args()
+
+    source = arguments.input or run_selenium_extraction()
+    process_csv(source)
+
+
+if __name__ == "__main__":
+    main()
