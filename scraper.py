@@ -19,6 +19,22 @@ def get_shadow_root(driver, element):
     return driver.execute_script("return arguments[0].shadowRoot", element)
 
 
+def build_firefox_options(download_dir: Path):
+    from selenium import webdriver
+
+    options = webdriver.FirefoxOptions()
+    options.add_argument("-headless")
+    options.set_preference("browser.download.folderList", 2)
+    options.set_preference("browser.download.dir", str(download_dir))
+    options.set_preference("browser.download.useDownloadDir", True)
+    options.set_preference(
+        "browser.helperApps.neverAsk.saveToDisk",
+        "text/csv,application/csv,text/plain",
+    )
+    options.set_preference("browser.download.manager.showWhenStarting", False)
+    return options
+
+
 def run_selenium_extraction():
     from selenium import webdriver
     from selenium.webdriver.common.by import By
@@ -28,13 +44,7 @@ def run_selenium_extraction():
     download_dir = DATA_DIR / "downloads" / datetime.now().strftime("%Y%m%d-%H%M%S")
     download_dir.mkdir(parents=True, exist_ok=True)
 
-    options = webdriver.FirefoxOptions()
-    options.set_preference("browser.download.folderList", 2)
-    options.set_preference("browser.download.dir", str(download_dir))
-    options.set_preference("browser.download.useDownloadDir", True)
-    options.set_preference("browser.helperApps.neverAsk.saveToDisk",
-                           "text/csv,application/csv,text/plain")
-    options.set_preference("browser.download.manager.showWhenStarting", False)
+    options = build_firefox_options(download_dir)
 
     driver = webdriver.Firefox(options=options)
     wait = WebDriverWait(driver, 20)
