@@ -1,52 +1,11 @@
 
 import streamlit as st
 import pandas as pd
-import numpy as np
 import altair as alt
-import csv
-import glob
-import re
-import os 
 import zipfile
+from pathlib import Path
 
-# 1. Gather all files that match the pattern
-data_files = glob.glob("Metro_Government.csv*")
-
-if data_files:
-    target_file = data_files[0]
-    
-    # Check if the extension actively displays zip, or handle it via a try/catch structure
-    if ".zip" in target_file.lower():
-        try:
-            with zipfile.ZipFile(target_file, 'r') as z:
-                csv_filename = z.namelist()[0]
-                with z.open(csv_filename) as f:
-                    df = pd.read_csv(f)
-        except Exception as e:
-            st.error(f"Error parsing explicit zip file stream: {e}")
-            df = pd.DataFrame()
-    else:
-        try:
-            # 🎯 Strategy A: Try reading the file target as standard text format
-            df = pd.read_csv(target_file)
-        except Exception as text_error:
-            # 🎯 Strategy B Self-Healing Fallback: If it crashes, try to process it as a zip archive
-            try:
-                with zipfile.ZipFile(target_file, 'r') as z:
-                    csv_filename = z.namelist()[0]
-                    with z.open(csv_filename) as f:
-                        df = pd.read_csv(f)
-            except Exception as zip_error:
-                # Both structures failed to read the underlying data file format
-                st.error(f"Critical Data Error: Target file could not be parsed as CSV text or a Zip archive.")
-                st.error(f"Text Error Log: {text_error}")
-                st.error(f"Zip Error Log: {zip_error}")
-                df = pd.DataFrame()
-else:
-    st.error("Data tracking asset file could not be located in the workspace.")
-    df = pd.DataFrame()
-
-df_raw = df.copy()
+from payroll_data import PAY_COLUMNS, load_and_prepare_payroll_data
 
 st.set_page_config(
     page_title="Nashville Metro Salary Data",
@@ -60,29 +19,14 @@ st.set_page_config(
     },
 )
 
+try:
+    df = load_and_prepare_payroll_data(Path(__file__).resolve().parent)
+except (FileNotFoundError, OSError, ValueError, zipfile.BadZipFile) as error:
+    st.error(f"Unable to load payroll data: {error}")
+    st.stop()
+
 st.title("Nashville Metro Salary Data")
 st.text("This is a simple Streamlit app to display the Nashville Metro Salary Data")
-
-
-def clean_currency(s):
-    def fix_value(x):
-        x = str(x).strip()
-        # Remove currency symbols and commas
-        x = re.sub(r"[^\d\.\-Ee]", "", x)
-
-        # Fix malformed scientific notation like "-3.45-13" → "-3.45E-13"
-        if re.match(r"^-?\d*\.\d+-\d+$", x):
-            x = re.sub(r"(-?\d*\.\d+)-(\d+)$", r"\1E-\2", x)
-
-        if x in ("", "-", ".", "NaN"):
-            return 0.0
-
-        try:
-            return float(x)
-        except:
-            return 0.0
-
-    return s.apply(fix_value)
 
 def money(x):
     return f"${x:,.2f}"
@@ -91,27 +35,7 @@ def money(x):
 # 1. CLEAN & PREPARE DATA (DO THIS BEFORE ANY FILTERING)
 # -------------------------------------------------------
 
-pay_cols = [
-    "Regular Pay",
-    "Overtime Pay",
-    "Supplemental Pay",
-    "Longevity",
-    "Bonuses",
-    "Payouts",
-    "Other Pay",
-]
-
-# 1. Clean data and fix types efficiently
-for col in pay_cols:
-    if col in df.columns:
-        df[col] = clean_currency(df[col]).fillna(0.0)
-
-df["Fiscal Year"] = df["Fiscal Year"].astype(int)
-df = df.drop(columns=["OBJECTID"], errors="ignore")
-
-# 2. Derive structural pay columns
-df["Total Pay"] = df[pay_cols].sum(axis=1)
-df["Extra Pay"] = df["Total Pay"] - df["Regular Pay"] - df["Overtime Pay"]
+pay_cols = list(PAY_COLUMNS)
 
 YEARS = sorted(df["Fiscal Year"].unique(), reverse=True)
 default_year = YEARS[0] if YEARS else None
@@ -320,11 +244,7 @@ with tab2:
         if selected_emp_rows:
             emp_row_idx = selected_emp_rows[0]
             
-            # 1. Properly drop columns and reset the index to match the UI row sequence
-            df_branch_reset = df_branch_details.drop(columns=["Branch", "Extra Pay", "Fiscal Year"]).reset_index(drop=True)
-            
-            # 2. Extract the correct employee name using the visual row index
-            chosen_emp = df_branch_reset.iloc[emp_row_idx]["Employee Name"]
+            chosen_emp = df_filtered_job.iloc[emp_row_idx]["Employee Name"]
             
             # 3. Commit to session state and update UI
             st.session_state.selected_employee_drill = chosen_emp
@@ -483,7 +403,7 @@ with tab4:
     st.markdown("---")
 
     # 1. Added .copy() to fix warning risks
-    top20 = df_filtered_branch[df_filtered_branch["Total Pay"] >= 120000].sort_values("Total Pay", ascending=False).copy()
+    top20 = df_year[df_year["Total Pay"] >= 120000].sort_values("Total Pay", ascending=False).copy()
 
     ordered_cols1 = [
         "Employee Name", "Job Class", "Branch", "Description",
@@ -503,8 +423,7 @@ with tab4:
     st.dataframe(top20, use_container_width=True)
 
     # --- CHART DATA ---
-    # 2. Fixed Data Scope Mismatch: Changed df_year to df_filtered_branch
-    chart_df = df_filtered_branch.copy()
+    chart_df = df_year.copy()
     chart_df["Total Pay"] = chart_df["Total Pay"].astype(float)
 
     st.markdown("---")
@@ -628,19 +547,6 @@ with tab7:
     col3.metric(label="Average Overtime Per Employee", value=f"${avg_overtime:,.2f}")
 
     # --- PRE-FLIGHT CHECK: Ensure fields are numeric before running analytics ---
-    numeric_cols = ["Regular Pay", "Extra Pay", "Overtime Pay", "Total Pay"]
-    for col in numeric_cols:
-        if col in df_filtered_branch.columns:
-            df_year[col] = pd.to_numeric(
-                df_year[col].astype(str).str.replace('$', '', regex=False).str.replace(',', '', regex=False),
-                errors='coerce'
-            ).fillna(0)
-        if col in df_year.columns:
-            df_year[col] = pd.to_numeric(
-                df_year[col].astype(str).str.replace('$', '', regex=False).str.replace(',', '', regex=False),
-                errors='coerce'
-            ).fillna(0)
-
     # 3. --- AGGREGATIONS ---
     branch_summary = df_year.groupby("Branch")[["Regular Pay", "Extra Pay", "Overtime Pay"]].sum().reset_index()
     branch_summary["OT Percentage"] = (branch_summary["Overtime Pay"] / (branch_summary["Regular Pay"] + branch_summary["Overtime Pay"])) * 100
