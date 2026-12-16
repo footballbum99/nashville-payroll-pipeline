@@ -1,0 +1,30 @@
+name: Keep Streamlit App Awake
+
+on:
+  schedule:
+    # Runs every 8 hours (00:00, 08:00, 16:00 UTC)
+    - cron: '0 */8 * * *'
+  workflow_dispatch: # Allows you to manually test the workflow in the Actions tab
+
+jobs:
+  ping-app:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Streamlit App URL
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Wake up app with headless browser
+        run: |
+          npx playwright install chromium --with-deps
+          node -e "
+            const { chromium } = require('playwright');
+            (async () => {
+              const browser = await chromium.launch();
+              const page = await browser.newPage();
+              await page.goto('https://nashville-payroll-pipeline-cvksbwknnpqffpr3m3i3lb.streamlit.app/, { waitUntil: 'networkidle', timeout: 60000 });
+              await page.waitForTimeout(5000);
+              await browser.close();
+            })();
+          "
