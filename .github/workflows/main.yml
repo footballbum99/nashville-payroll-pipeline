@@ -23,7 +23,7 @@ jobs:
             (async () => {
               const browser = await chromium.launch();
               const page = await browser.newPage();
-              await page.goto('https://nashville-payroll-pipeline-cvksbwknnpqffpr3m3i3lb.streamlit.app/, { waitUntil: 'networkidle', timeout: 60000 });
+              await page.goto('https://nashville-payroll-pipeline-cvksbwknnpqffpr3m3i3lb.streamlit.app', { waitUntil: 'networkidle', timeout: 60000 });
               await page.waitForTimeout(5000);
               await browser.close();
             })();
