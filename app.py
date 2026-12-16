@@ -28,7 +28,13 @@ except (FileNotFoundError, OSError, ValueError, zipfile.BadZipFile) as error:
     st.stop()
 
 st.title("Nashville Metro Salary Data")
-st.text("This is a simple Streamlit app to display the Nashville Metro Salary Data")
+st.markdown(
+    """
+    Search public compensation data for **Metropolitan Government of Nashville and Davidson County** employees. 
+    Filter by department, job title, or salary range to explore base pay, overtime earnings, and municipal payroll trends.
+    """
+)
+st.caption("Source: Metro Nashville Open Data Portal • Public Records")
 
 # ========================== SIDEBAR FILTERS ==========================
 st.sidebar.title("🔎 Data Control & Filters")
