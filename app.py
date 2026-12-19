@@ -104,7 +104,13 @@ else:
         year_label = "No Years Selected"
 
 # 4. Define Column Display Formats for Tables
-currency_format = {col: "${:,.2f}" for col in pay_cols + ["Extra Pay", "Regular Pay", "Overtime Pay", "Supplemental Pay","Total Pay"]}
+currency_format = {
+    col: "${:,.2f}"
+    for col in dict.fromkeys(
+        pay_cols + ["Extra Pay", "Regular Pay", "Overtime Pay",
+                    "Supplemental Pay", "Total Pay"]
+    )
+}
 
 ordered_cols = [
     "Employee Name",
