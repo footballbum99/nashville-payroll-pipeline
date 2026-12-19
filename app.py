@@ -1,4 +1,5 @@
 
+
 import streamlit as st
 import pandas as pd
 import altair as alt
@@ -104,13 +105,7 @@ else:
         year_label = "No Years Selected"
 
 # 4. Define Column Display Formats for Tables
-currency_format = {
-    col: "${:,.2f}"
-    for col in dict.fromkeys(
-        pay_cols + ["Extra Pay", "Regular Pay", "Overtime Pay",
-                    "Supplemental Pay", "Total Pay"]
-    )
-}
+currency_format = {col: "${:,.2f}" for col in pay_cols + ["Extra Pay", "Regular Pay", "Overtime Pay", "Supplemental Pay","Total Pay"]}
 
 ordered_cols = [
     "Employee Name",
@@ -218,7 +213,7 @@ with tab2:
         )
 
     # ---- LEVEL 1: BRANCH DETAIL VIEW PAGE (EMPLOYEE ROSTER) ----
-     elif st.session_state.selected_branch_drill:
+    elif st.session_state.selected_branch_drill:
         branch_name = st.session_state.selected_branch_drill
 
         # Back button
@@ -248,6 +243,7 @@ with tab2:
         if selected_jobs != "All Job Classes":
             df_filtered_job = df_filtered_job[df_filtered_job["Job Class"] == selected_jobs]
 
+
         st.subheader(f"Employee Roster for {branch_name}")
 
         # Dynamic high-level performance cards for the branch
@@ -265,11 +261,32 @@ with tab2:
         # -------------------------------
         st.caption("💡 Click on the box to the left of the table to drill down into a single employee.")
         
-        fmt = "${:,.2f}"
-        for col in money_cols:
-            df_display[col] = df_display[col].map(
-                lambda x: fmt.format(x) if pd.notna(x) else ""
-            )
+        for col in currency_format:
+            df_filtered_job[col] = df_filtered_job[col].apply(lambda x: f"${x:,.2f}")
+
+        # Drop columns not needed in roster view
+        df_display = df_filtered_job.drop(
+            columns=["Branch", "Extra Pay", "Fiscal Year"],
+            errors="ignore"
+        ).reset_index(drop=True)
+
+        event_emp = st.dataframe(
+            df_display,
+            on_select="rerun",
+            selection_mode="single-row",
+        )
+            
+        # Monitor employee row selection clicks
+        selected_emp_rows = event_emp.get("selection", {}).get("rows", [])
+        if selected_emp_rows:
+            emp_row_idx = selected_emp_rows[0]
+            
+            chosen_emp = df_filtered_job.iloc[emp_row_idx]["Employee Name"]
+            
+            # 3. Commit to session state and update UI
+            st.session_state.selected_employee_drill = chosen_emp
+            st.rerun()
+
     # ---- DEFAULT: MAIN BRANCH SUMMARY VIEW ----
     else:
         st.subheader(f"{year_label} Pay by Branch")
@@ -310,6 +327,7 @@ with tab2:
             use_container_width=True,
             hide_index=True
         )
+
 
         # Monitor branch row selection clicks
         selected_branch_rows = event_branch.get("selection", {}).get("rows", [])
@@ -650,5 +668,4 @@ with tab8:
         df_filtered[ordered_cols].reset_index(drop=True),
         column_config={col: st.column_config.NumberColumn(format="$%,.2f") for col in currency_format}
     )
-
 
