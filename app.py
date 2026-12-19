@@ -266,21 +266,38 @@ with tab2:
         # -------------------------------
         st.caption("💡 Click on the box to the left of the table to drill down into a single employee.")
         
-        for col in currency_format:
-            df_filtered_job[col] = df_filtered_job[col].apply(lambda x: f"${x:,.2f}")
-
-        # Drop columns not needed in roster view
-        df_display = df_filtered_job.drop(
-            columns=["Branch", "Extra Pay", "Fiscal Year"],
-            errors="ignore"
-        ).reset_index(drop=True)
-
-        event_emp = st.dataframe(
+        # 1) Drop unwanted cols up front
+        to_drop = ["Branch", "Extra Pay", "Fiscal Year"]
+        missing = set(to_drop) - set(df_filtered_job.columns)
+        if missing:
+            st.warning(f"Drop targets missing: {sorted(missing)}")
+        
+        df_display = (
+            df_filtered_job
+            .drop(columns=to_drop, errors="ignore")
+            .reset_index(drop=True)
+        )
+        
+        # 2) Coerce pay columns to numeric (no-op if already numeric)
+        money_cols = [c for c in pay_cols + ["Regular Pay", "Overtime Pay",
+                                               "Supplemental Pay", "Total Pay"]
+                      if c in df_display.columns]
+        df_display[money_cols] = df_display[money_cols].apply(pd.to_numeric, errors="coerce")
+        
+        # 3) Render with Streamlit formatting (keeps dtype → correct sort)
+        selection = st.dataframe(
             df_display,
             on_select="rerun",
             selection_mode="single-row",
+            column_config={
+                c: st.column_config.NumberColumn(format="$%.2f") for c in money_cols
+            },
         )
-            
+        
+        # 4) Read selection
+        picked = selection.selection.rows
+        if picked:
+            row = df_display.iloc[picked[0]]
         # Monitor employee row selection clicks
         selected_emp_rows = event_emp.get("selection", {}).get("rows", [])
         if selected_emp_rows:
