@@ -218,7 +218,7 @@ with tab2:
         )
 
     # ---- LEVEL 1: BRANCH DETAIL VIEW PAGE (EMPLOYEE ROSTER) ----
-    elif st.session_state.selected_branch_drill:
+     elif st.session_state.selected_branch_drill:
         branch_name = st.session_state.selected_branch_drill
 
         # Back button
@@ -247,7 +247,6 @@ with tab2:
         df_filtered_job = df_branch_details.copy()
         if selected_jobs != "All Job Classes":
             df_filtered_job = df_filtered_job[df_filtered_job["Job Class"] == selected_jobs]
-
 
         st.subheader(f"Employee Roster for {branch_name}")
 
@@ -311,7 +310,6 @@ with tab2:
             use_container_width=True,
             hide_index=True
         )
-
 
         # Monitor branch row selection clicks
         selected_branch_rows = event_branch.get("selection", {}).get("rows", [])
