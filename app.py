@@ -370,33 +370,18 @@ with tab3:
         m4.metric("OT Spend", f"${df_class['Overtime Pay'].sum():,.2f}")
         m5.metric("Extra Pay Spend", f"${df_class['Extra Pay'].sum():,.2f}")
 
-        # st.dataframe(
-        #     df_class[ordered_cols].reset_index(drop=True),
-        #      column_config={col: st.column_config.NumberColumn(format="$%,.2f") for col in currency_format}
-        # )
+        currency_format = [
+        "Regular Pay", "Overtime Pay", "Supplemental Pay",
+        "Longevity", "Bonuses", "Payouts", "Other Pay",
+        ]
 
-        money_cols = [c for c in currency_format if c in df_class.columns and c in ordered_cols]
-        
-        df_view = (
-            df_class[ordered_cols]
-            .copy()
-            .reset_index(drop=True)
-        )
-        
-        # If upstream ever stringified these, restore numeric dtype
-        for c in money_cols:
-            if df_view[c].dtype == object:
-                df_view[c] = pd.to_numeric(
-                    df_view[c].astype(str).str.replace(r"[$,]", "", regex=True),
-                    errors="coerce",
-                )
-        
-        selection = st.dataframe(
-            df_view,
-            on_select="rerun",
-            selection_mode="single-row",
+        for col in currency_format:
+            df_class[col] = df_class[col].apply(lambda x: f"${x:,.2f}")
+
+        st.dataframe(
+            df_class[ordered_cols].reset_index(drop=True),
             column_config={
-                c: st.column_config.NumberColumn(format="$%.2f") for c in money_cols
+                col: st.column_config.TextColumn() for col in currency_format
             },
         )
     # ---- DEFAULT: MAIN SUMMARY VIEW ----
