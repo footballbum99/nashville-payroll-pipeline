@@ -372,7 +372,7 @@ with tab3:
 
         currency_format = [
         "Regular Pay", "Overtime Pay", "Supplemental Pay",
-        "Longevity", "Bonuses", "Payouts", "Other Pay" "Total Pay",
+        "Longevity", "Bonuses", "Payouts", "Other Pay", "Total Pay",
         ]
 
         for col in currency_format:
